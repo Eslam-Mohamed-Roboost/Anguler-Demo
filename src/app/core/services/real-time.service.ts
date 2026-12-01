@@ -1,4 +1,5 @@
 import { inject, Injectable } from '@angular/core';
+import { Subject } from 'rxjs';
 import type * as SignalR from '@microsoft/signalr';
 import { environment } from '../../../environments/environment.prod';
 import { LoginService } from '../../features/booking/components/services/login.service';
@@ -14,6 +15,10 @@ export class RealTimeService {
   protected readonly baseUrl = environment.chatApiUrl;
   private readonly loginService = inject(LoginService);
   private readonly notificationSound = inject(NotificationSoundService);
+  private readonly tripCompletedSubject = new Subject<void>();
+
+  /** SignalR `TripCompleted` — sent to passenger and driver when the driver completes the trip (no payload). */
+  readonly tripCompleted$ = this.tripCompletedSubject.asObservable();
 
   public startConnection = () => {
     void this.startConnectionAsync();
@@ -56,6 +61,10 @@ export class RealTimeService {
 
     this.messageListenerAdded = false;
     this.addMessageListener();
+    this.hubConnection.on('TripCompleted', () => {
+      this.notificationSound.play('notification');
+      this.tripCompletedSubject.next();
+    });
 
     try {
       await this.hubConnection.start();

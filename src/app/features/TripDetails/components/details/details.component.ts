@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, OnInit, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, DestroyRef, inject, input, OnInit, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { BadgeComponent } from '../../../../shared/components/badge/badge.component';
@@ -11,6 +11,7 @@ import { TranslatePipe } from '../../../../shared/pipes/translate.pipe';
 import type { TranslationKey } from '../../../../core/i18n/translations';
 import { LanguageService } from '../../../../core/services/language.service';
 import { RateTripModalComponent } from '../rate-trip-modal/rate-trip-modal.component';
+import { RealTimeService } from '../../../../core/services/real-time.service';
 import { bookingTypeKey, bookingTypeOf, compactStatus, unifiedTripStatus } from '../../../hotel-details/models/trip-status';
 
 /** Maps the unified `statusString` onto the legacy status names the badge helpers understand. */
@@ -39,6 +40,7 @@ export class DetailsComponent implements OnInit {
   private readonly language = inject(LanguageService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly realTime = inject(RealTimeService);
 
   readonly data = input.required<TripDetailsResponse>();
   readonly tripRequestId = input.required<string>();
@@ -84,6 +86,14 @@ export class DetailsComponent implements OnInit {
     this.displayStatus() === 'Completed'
   );
   protected readonly showRateModal = signal(false);
+  /** Set by SignalR `TripCompleted`; opens the rating once the refreshed trip shows as completed. */
+  private readonly rateAfterRefresh = signal(false);
+  private readonly openRatingWhenCompleted = effect(() => {
+    if (this.rateAfterRefresh() && this.canRateTrip()) {
+      this.rateAfterRefresh.set(false);
+      this.showRateModal.set(true);
+    }
+  });
   protected readonly actionStatus = computed(() => this.currentDisplayStatus(this.data()));
   protected readonly hotelProfit = computed(() => {
     const profit = this.data().commissionAmount;
@@ -124,6 +134,11 @@ export class DetailsComponent implements OnInit {
   protected readonly assignLoading = signal(false);
 
   ngOnInit(): void {
+    this.realTime.tripCompleted$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.rateAfterRefresh.set(true);
+      this.statusChanged.emit();
+    });
+
     if (this.route.snapshot.queryParamMap.get('rate') === '1' && this.canRateTrip()) {
       this.showRateModal.set(true);
     }

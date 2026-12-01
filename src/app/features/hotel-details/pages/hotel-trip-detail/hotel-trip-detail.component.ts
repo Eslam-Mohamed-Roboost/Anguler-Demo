@@ -27,6 +27,7 @@ import { NotificationStore } from '../../../../core/stores/notification.store';
 import { HotelFinancialSortBy, SortDirection } from '../../models/dto';
 import { LanguageService } from '../../../../core/services/language.service';
 import { RateTripModalComponent } from '../../../TripDetails/components/rate-trip-modal/rate-trip-modal.component';
+import { RealTimeService } from '../../../../core/services/real-time.service';
 
 export interface TripDetail {
   tripId: string;
@@ -74,6 +75,9 @@ export class HotelTripDetailComponent implements OnInit, OnDestroy {
   private readonly authService = inject(AuthService);
   private readonly hotelRequestsService = inject(HotelRequestsService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly realTime = inject(RealTimeService);
+  /** Set by SignalR `TripCompleted`; opens the rating after the trip reloads. */
+  private rateAfterRefresh = false;
   private readonly notifications = inject(NotificationStore);
   private readonly languageService = inject(LanguageService);
 
@@ -208,6 +212,13 @@ export class HotelTripDetailComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    this.realTime.tripCompleted$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      const tripRequestId = this.tripId();
+      if (!tripRequestId) return;
+      this.rateAfterRefresh = true;
+      this.loadTripDetails(tripRequestId);
+    });
+
     this.renderer.addClass(document.body, 'hotel-details-active');
     this.route.paramMap
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -318,7 +329,9 @@ export class HotelTripDetailComponent implements OnInit, OnDestroy {
             this.rawStatus.set(this.resolveEffectiveStatus(result.data));
             this.trip.set(this.toTripDetail(result.data));
             this.tripResponse.set(result.data);
-            if (this.route.snapshot.queryParamMap.get('rate') === '1' && this.canRateTrip()) {
+            const wantsRating = this.rateAfterRefresh || this.route.snapshot.queryParamMap.get('rate') === '1';
+            this.rateAfterRefresh = false;
+            if (wantsRating && this.canRateTrip()) {
               this.showRateModal.set(true);
             }
             this.syncHotelFromTrip(result.data, tripRequestId);
